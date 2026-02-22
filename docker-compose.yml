@@ -1,0 +1,50 @@
+version: '3'
+services:
+  selenium-hub:
+    image: selenium/hub:latest
+    ports:
+      - "4442-4444:4442-4444"
+    networks:
+      - grid
+
+  chrome:
+    image: selenium/node-chrome:latest
+    shm_size: 2gb
+    environment:
+      - SE_EVENT_BUS_HOST=selenium-hub
+      - SE_EVENT_BUS_PUBLISH_PORT=4442
+      - SE_EVENT_BUS_SUBSCRIBE_PORT=4443
+    networks:
+      - grid
+
+  dashboard:
+    image: python:3.9-slim
+    ports:
+      - "8080:8080"
+    volumes:
+      - ./dashboard:/app
+      - /var/run/docker.sock:/var/run/docker.sock
+    working_dir: /app
+    command: python app.py
+    networks:
+      - grid
+
+  database:
+    image: postgres:13
+    environment:
+      POSTGRES_DB: automation
+      POSTGRES_USER: admin
+      POSTGRES_PASSWORD: admin123
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+    ports:
+      - "5432:5432"
+    networks:
+      - grid
+
+volumes:
+  pgdata:
+
+networks:
+  grid:
+    driver: bridge

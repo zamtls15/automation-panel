@@ -1,0 +1,615 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Automation Panel</title>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/socket.io/4.7.5/socket.io.min.js"></script>
+<link href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@300;400;500;700&family=Syne:wght@400;600;800&display=swap" rel="stylesheet">
+<style>
+  :root {
+    --bg: #0a0a0f;
+    --bg2: #0f0f18;
+    --bg3: #14141f;
+    --border: #1e1e2e;
+    --border2: #2a2a3e;
+    --accent: #7c3aed;
+    --accent2: #a855f7;
+    --accent3: #06d6a0;
+    --text: #e2e2f0;
+    --text2: #8888aa;
+    --text3: #4a4a6a;
+    --warn: #f59e0b;
+    --err: #ef4444;
+    --success: #06d6a0;
+    --panel-w: 260px;
+  }
+
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+
+  body {
+    font-family: 'JetBrains Mono', monospace;
+    background: var(--bg);
+    color: var(--text);
+    height: 100vh;
+    display: flex;
+    flex-direction: column;
+    overflow: hidden;
+  }
+
+  .topbar {
+    height: 52px;
+    background: var(--bg2);
+    border-bottom: 1px solid var(--border);
+    display: flex;
+    align-items: center;
+    padding: 0 20px;
+    gap: 16px;
+    flex-shrink: 0;
+  }
+
+  .topbar-logo {
+    font-family: 'Syne', sans-serif;
+    font-weight: 800;
+    font-size: 16px;
+    letter-spacing: 0.05em;
+    background: linear-gradient(135deg, var(--accent2), var(--accent3));
+    -webkit-background-clip: text;
+    -webkit-text-fill-color: transparent;
+    background-clip: text;
+  }
+
+  .topbar-divider { width: 1px; height: 20px; background: var(--border2); }
+
+  .status-dot {
+    width: 7px; height: 7px;
+    border-radius: 50%;
+    background: var(--accent3);
+    box-shadow: 0 0 8px var(--accent3);
+  }
+  .status-dot.idle { background: var(--accent3); box-shadow: 0 0 8px var(--accent3); animation: pulse 2s infinite; }
+  .status-dot.running { background: var(--warn); box-shadow: 0 0 8px var(--warn); animation: pulse 0.8s infinite; }
+  .status-dot.disconnected { background: var(--err); box-shadow: 0 0 8px var(--err); animation: none; }
+
+  @keyframes pulse { 0%,100%{opacity:1} 50%{opacity:0.4} }
+
+  .status-text { font-size: 11px; color: var(--text2); }
+  .topbar-right { margin-left: auto; display: flex; align-items: center; gap: 10px; }
+
+  .conn-badge {
+    font-size: 10px;
+    padding: 3px 9px;
+    border-radius: 4px;
+    border: 1px solid var(--border2);
+    color: var(--text3);
+  }
+  .conn-badge.connected { border-color: rgba(6,214,160,0.3); color: var(--accent3); }
+  .conn-badge.disconnected { border-color: rgba(239,68,68,0.3); color: var(--err); }
+
+  .run-btn {
+    display: flex; align-items: center; gap: 8px;
+    background: var(--accent);
+    color: #fff;
+    border: none;
+    border-radius: 6px;
+    padding: 7px 18px;
+    font-family: 'JetBrains Mono', monospace;
+    font-size: 12px;
+    font-weight: 500;
+    cursor: pointer;
+    transition: all 0.15s;
+    letter-spacing: 0.05em;
+  }
+  .run-btn:hover { background: var(--accent2); transform: translateY(-1px); box-shadow: 0 4px 16px rgba(124,58,237,0.4); }
+  .run-btn.running { background: var(--err); }
+  .run-btn:disabled { opacity: 0.4; cursor: not-allowed; transform: none; }
+
+  .layout { display: flex; flex: 1; overflow: hidden; }
+
+  .sidebar {
+    width: var(--panel-w);
+    background: var(--bg2);
+    border-right: 1px solid var(--border);
+    display: flex;
+    flex-direction: column;
+    overflow-y: auto;
+    flex-shrink: 0;
+  }
+  .sidebar::-webkit-scrollbar { width: 4px; }
+  .sidebar::-webkit-scrollbar-thumb { background: var(--border2); border-radius: 2px; }
+
+  .section { padding: 14px 16px; border-bottom: 1px solid var(--border); }
+  .section-label {
+    font-size: 9px; font-weight: 700;
+    letter-spacing: 0.15em; color: var(--text3);
+    text-transform: uppercase; margin-bottom: 10px;
+  }
+
+  .model-grid { display: flex; flex-direction: column; gap: 5px; }
+  .model-card {
+    padding: 9px 11px; border: 1px solid var(--border2);
+    border-radius: 7px; cursor: pointer;
+    transition: all 0.15s; background: var(--bg3);
+  }
+  .model-card:hover { border-color: var(--accent); }
+  .model-card.active { border-color: var(--accent2); background: rgba(168,85,247,0.08); }
+  .model-card.active .model-name { color: var(--accent2); }
+  .model-name { font-size: 11px; font-weight: 500; color: var(--text); }
+  .model-tag { font-size: 9px; color: var(--text3); margin-top: 2px; }
+
+  .field { margin-bottom: 10px; }
+  .field label { display: block; font-size: 10px; color: var(--text2); margin-bottom: 5px; letter-spacing: 0.05em; }
+  .field input, .field select {
+    width: 100%; background: var(--bg3);
+    border: 1px solid var(--border2); border-radius: 6px;
+    color: var(--text); font-family: 'JetBrains Mono', monospace;
+    font-size: 11px; padding: 7px 9px; outline: none;
+    transition: border-color 0.15s;
+  }
+  .field input:focus, .field select:focus { border-color: var(--accent); }
+  .field select option { background: var(--bg3); }
+
+  .toggle-row { display: flex; align-items: center; justify-content: space-between; margin-bottom: 8px; }
+  .toggle-label { font-size: 11px; color: var(--text2); }
+  .toggle {
+    width: 32px; height: 17px; background: var(--border2);
+    border-radius: 9px; position: relative; cursor: pointer;
+    transition: background 0.2s; border: none; flex-shrink: 0;
+  }
+  .toggle.on { background: var(--accent); }
+  .toggle::after {
+    content: ''; position: absolute;
+    width: 11px; height: 11px; background: #fff;
+    border-radius: 50%; top: 3px; left: 3px; transition: left 0.2s;
+  }
+  .toggle.on::after { left: 18px; }
+
+  .main { flex: 1; display: flex; flex-direction: column; overflow: hidden; }
+
+  .prompt-area {
+    padding: 14px 18px; border-bottom: 1px solid var(--border);
+    background: var(--bg2); flex-shrink: 0;
+  }
+  .prompt-header { display: flex; align-items: center; justify-content: space-between; margin-bottom: 8px; }
+  .prompt-title { font-size: 10px; font-weight: 700; letter-spacing: 0.15em; color: var(--text3); text-transform: uppercase; }
+  .prompt-actions { display: flex; gap: 6px; }
+  .pill-btn {
+    font-family: 'JetBrains Mono', monospace; font-size: 10px;
+    padding: 4px 10px; border-radius: 4px; border: 1px solid var(--border2);
+    background: transparent; color: var(--text2); cursor: pointer; transition: all 0.15s;
+  }
+  .pill-btn:hover { border-color: var(--accent2); color: var(--accent2); }
+  .pill-btn.accent { border-color: var(--accent); color: var(--accent2); background: rgba(124,58,237,0.1); }
+
+  .prompt-input {
+    width: 100%; background: var(--bg3);
+    border: 1px solid var(--border2); border-radius: 8px;
+    color: var(--text); font-family: 'JetBrains Mono', monospace;
+    font-size: 12px; padding: 10px 12px; outline: none;
+    resize: none; line-height: 1.6; transition: border-color 0.15s; min-height: 72px;
+  }
+  .prompt-input:focus { border-color: var(--accent); }
+  .prompt-input::placeholder { color: var(--text3); }
+
+  .prompt-chips { display: flex; gap: 6px; margin-top: 8px; flex-wrap: wrap; }
+  .chip {
+    font-size: 10px; padding: 3px 9px; border-radius: 20px;
+    border: 1px solid var(--border2); color: var(--text2);
+    cursor: pointer; transition: all 0.15s; background: var(--bg3);
+  }
+  .chip:hover { border-color: var(--accent3); color: var(--accent3); }
+
+  .summary-bar {
+    display: flex; gap: 16px; padding: 0 18px; height: 34px;
+    align-items: center; border-bottom: 1px solid var(--border);
+    background: var(--bg); flex-shrink: 0;
+  }
+  .summary-item { display: flex; align-items: center; gap: 6px; font-size: 10px; }
+  .summary-dot { width: 6px; height: 6px; border-radius: 50%; }
+  .summary-item span { color: var(--text2); }
+  .summary-item strong { color: var(--text); }
+
+  .bottom-panels { display: flex; flex: 1; overflow: hidden; }
+
+  .logs-panel {
+    flex: 1; display: flex; flex-direction: column;
+    border-right: 1px solid var(--border); overflow: hidden;
+  }
+
+  .panel-header {
+    padding: 9px 14px; border-bottom: 1px solid var(--border);
+    display: flex; align-items: center; gap: 8px;
+    flex-shrink: 0; background: var(--bg2);
+  }
+  .panel-title { font-size: 10px; font-weight: 700; letter-spacing: 0.15em; color: var(--text3); text-transform: uppercase; flex: 1; }
+  .badge {
+    font-size: 9px; padding: 2px 7px; border-radius: 10px;
+    background: rgba(124,58,237,0.2); color: var(--accent2);
+    border: 1px solid rgba(168,85,247,0.3);
+  }
+
+  .log-container { flex: 1; overflow-y: auto; padding: 10px 14px; display: flex; flex-direction: column; gap: 5px; }
+  .log-container::-webkit-scrollbar { width: 4px; }
+  .log-container::-webkit-scrollbar-thumb { background: var(--border2); border-radius: 2px; }
+
+  .log-entry {
+    display: flex; gap: 10px; font-size: 11px; line-height: 1.5;
+    padding: 5px 9px; border-radius: 5px; background: var(--bg3);
+    border-left: 2px solid var(--border2); animation: slideIn 0.2s ease;
+  }
+  @keyframes slideIn { from{opacity:0;transform:translateX(-6px)} to{opacity:1;transform:translateX(0)} }
+
+  .log-entry.info { border-left-color: var(--accent2); }
+  .log-entry.success { border-left-color: var(--success); }
+  .log-entry.warn { border-left-color: var(--warn); }
+  .log-entry.err { border-left-color: var(--err); }
+
+  .log-time { color: var(--text3); flex-shrink: 0; font-size: 10px; }
+  .log-level { font-size: 9px; font-weight: 700; letter-spacing: 0.1em; flex-shrink: 0; width: 42px; }
+  .log-entry.info .log-level { color: var(--accent2); }
+  .log-entry.success .log-level { color: var(--success); }
+  .log-entry.warn .log-level { color: var(--warn); }
+  .log-entry.err .log-level { color: var(--err); }
+  .log-msg { color: var(--text2); flex: 1; word-break: break-word; }
+
+  .data-panel { width: 340px; flex-shrink: 0; display: flex; flex-direction: column; overflow: hidden; }
+  .data-container { flex: 1; overflow-y: auto; padding: 10px; display: flex; flex-direction: column; gap: 7px; }
+  .data-container::-webkit-scrollbar { width: 4px; }
+  .data-container::-webkit-scrollbar-thumb { background: var(--border2); border-radius: 2px; }
+
+  .data-card {
+    background: var(--bg3); border: 1px solid var(--border2);
+    border-radius: 8px; overflow: hidden; animation: fadeUp 0.3s ease;
+  }
+  @keyframes fadeUp { from{opacity:0;transform:translateY(6px)} to{opacity:1;transform:translateY(0)} }
+
+  .data-card-header {
+    padding: 7px 11px; background: rgba(124,58,237,0.06);
+    border-bottom: 1px solid var(--border);
+    display: flex; align-items: center; justify-content: space-between;
+  }
+  .data-card-title { font-size: 11px; font-weight: 500; color: var(--text); }
+  .data-card-meta { font-size: 9px; color: var(--text3); }
+  .data-fields { padding: 9px 11px; display: flex; flex-direction: column; gap: 5px; }
+  .data-row { display: flex; gap: 8px; font-size: 10px; align-items: flex-start; }
+  .data-key { color: var(--text3); flex-shrink: 0; min-width: 70px; max-width: 90px; }
+  .data-val { color: var(--text2); flex: 1; word-break: break-all; }
+  .data-val.url { color: var(--accent3); }
+
+  .empty-state {
+    flex: 1; display: flex; flex-direction: column;
+    align-items: center; justify-content: center;
+    gap: 8px; color: var(--text3); font-size: 11px; text-align: center; padding: 20px;
+  }
+  .empty-icon { font-size: 26px; opacity: 0.3; }
+
+  .icon-btn {
+    width: 24px; height: 24px; border-radius: 4px;
+    border: 1px solid var(--border2); background: transparent;
+    color: var(--text3); cursor: pointer;
+    display: flex; align-items: center; justify-content: center;
+    transition: all 0.15s; font-size: 11px;
+  }
+  .icon-btn:hover { border-color: var(--err); color: var(--err); }
+
+  .progress-bar { height: 2px; background: var(--border); overflow: hidden; flex-shrink: 0; }
+  .progress-fill { height: 100%; background: linear-gradient(90deg, var(--accent), var(--accent3)); width: 0%; }
+  .progress-fill.active { animation: prog 1.8s ease-in-out infinite; }
+  @keyframes prog { 0%{width:0%;margin-left:0} 50%{width:55%;margin-left:20%} 100%{width:0%;margin-left:100%} }
+</style>
+</head>
+<body>
+
+<div class="topbar">
+  <div class="topbar-logo">AUTO∙PANEL</div>
+  <div class="topbar-divider"></div>
+  <div class="status-dot idle" id="statusDot"></div>
+  <div class="status-text" id="statusText">Idle</div>
+  <div class="topbar-right">
+    <div class="conn-badge disconnected" id="connBadge">● disconnected</div>
+    <button class="run-btn" id="runBtn" onclick="toggleRun()" disabled>
+      <svg viewBox="0 0 24 24" fill="currentColor" style="width:12px;height:12px"><polygon points="5,3 19,12 5,21"/></svg>
+      Run Agent
+    </button>
+  </div>
+</div>
+
+<div class="progress-bar"><div class="progress-fill" id="progressFill"></div></div>
+
+<div class="summary-bar">
+  <div class="summary-item"><div class="summary-dot" style="background:#a855f7"></div><span>Steps</span><strong id="cSteps">0</strong></div>
+  <div class="summary-item"><div class="summary-dot" style="background:#06d6a0"></div><span>Success</span><strong id="cSuccess">0</strong></div>
+  <div class="summary-item"><div class="summary-dot" style="background:#f59e0b"></div><span>Warnings</span><strong id="cWarn">0</strong></div>
+  <div class="summary-item"><div class="summary-dot" style="background:#ef4444"></div><span>Errors</span><strong id="cErr">0</strong></div>
+  <div style="margin-left:auto;font-size:10px;color:var(--text3)" id="modelLabel">gemini-2.0-flash</div>
+</div>
+
+<div class="layout">
+  <div class="sidebar">
+
+    <div class="section">
+      <div class="section-label">AI Model</div>
+      <div class="model-grid" id="modelGrid">
+        <div class="model-card active" onclick="selectModel(this,'gemini-2.0-flash')">
+          <div class="model-name">Gemini 2.0 Flash</div>
+          <div class="model-tag">FREE · Google</div>
+        </div>
+        <div class="model-card" onclick="selectModel(this,'gemini-1.5-pro')">
+          <div class="model-name">Gemini 1.5 Pro</div>
+          <div class="model-tag">FREE · Google</div>
+        </div>
+        <div class="model-card" onclick="selectModel(this,'gpt-4o-mini')">
+          <div class="model-name">GPT-4o Mini</div>
+          <div class="model-tag">API KEY · OpenAI</div>
+        </div>
+        <div class="model-card" onclick="selectModel(this,'claude-3-haiku')">
+          <div class="model-name">Claude 3 Haiku</div>
+          <div class="model-tag">API KEY · Anthropic</div>
+        </div>
+        <div class="model-card" onclick="selectModel(this,'ollama-local')">
+          <div class="model-name">Ollama (Local)</div>
+          <div class="model-tag">LOCAL · Self-hosted</div>
+        </div>
+      </div>
+    </div>
+
+    <div class="section">
+      <div class="section-label">Credentials</div>
+      <div class="field">
+        <label>API KEY</label>
+        <input type="password" id="apiKey" placeholder="AIza... or sk-..." />
+      </div>
+      <div class="field">
+        <label>BASE URL (Ollama only)</label>
+        <input type="text" id="baseUrl" placeholder="http://localhost:11434" />
+      </div>
+    </div>
+
+    <div class="section">
+      <div class="section-label">Browser Settings</div>
+      <div class="toggle-row">
+        <span class="toggle-label">Headless Mode</span>
+        <button class="toggle on" id="headlessToggle" onclick="this.classList.toggle('on')"></button>
+      </div>
+      <div class="toggle-row">
+        <span class="toggle-label">Screenshot Steps</span>
+        <button class="toggle on" id="screenshotToggle" onclick="this.classList.toggle('on')"></button>
+      </div>
+      <div class="toggle-row">
+        <span class="toggle-label">Save HTML</span>
+        <button class="toggle" id="htmlToggle" onclick="this.classList.toggle('on')"></button>
+      </div>
+      <div class="field" style="margin-top:8px">
+        <label>MAX STEPS</label>
+        <input type="number" id="maxSteps" value="20" min="1" max="100" />
+      </div>
+      <div class="field">
+        <label>TIMEOUT (seconds)</label>
+        <input type="number" id="timeout" value="30" min="5" max="120" />
+      </div>
+    </div>
+
+    <div class="section">
+      <div class="section-label">Output</div>
+      <div class="field">
+        <label>SAVE TO FILE</label>
+        <input type="text" id="outputFile" placeholder="output.json" />
+      </div>
+    </div>
+
+  </div>
+
+  <div class="main">
+    <div class="prompt-area">
+      <div class="prompt-header">
+        <div class="prompt-title">Task Prompt</div>
+        <div class="prompt-actions">
+          <button class="pill-btn" onclick="document.getElementById('promptInput').value=''">Clear</button>
+        </div>
+      </div>
+      <textarea class="prompt-input" id="promptInput" rows="3"
+        placeholder="Describe what the browser agent should do... e.g. 'Go to google.com, search for AI news, extract top 5 headlines with URLs and return them as JSON'"></textarea>
+      <div class="prompt-chips">
+        <div class="chip" onclick="useTemplate('Go to news.google.com, search for AI news, and extract the top 5 article titles and URLs as a JSON list')">📰 News scraper</div>
+        <div class="chip" onclick="useTemplate('Go to en.wikipedia.org and extract the summary, key facts, and external links from the main page as structured JSON')">📖 Wikipedia</div>
+        <div class="chip" onclick="useTemplate('Go to reddit.com/r/python and list the top 5 post titles, scores, and links as JSON')">👾 Reddit posts</div>
+        <div class="chip" onclick="useTemplate('Take a screenshot of https://example.com and describe what you see on the page')">📸 Screenshot</div>
+      </div>
+    </div>
+
+    <div class="bottom-panels">
+      <div class="logs-panel">
+        <div class="panel-header">
+          <div class="panel-title">Process Logs</div>
+          <div class="badge" id="logBadge">0 entries</div>
+          <button class="icon-btn" onclick="clearLogs()">✕</button>
+        </div>
+        <div class="log-container" id="logContainer">
+          <div class="empty-state" id="logEmpty">
+            <div class="empty-icon">⟳</div>
+            <div>Waiting for server connection...</div>
+          </div>
+        </div>
+      </div>
+
+      <div class="data-panel">
+        <div class="panel-header">
+          <div class="panel-title">Saved Data</div>
+          <div class="badge" id="dataBadge">0 records</div>
+          <button class="icon-btn" onclick="clearData()">✕</button>
+        </div>
+        <div class="data-container" id="dataContainer">
+          <div class="empty-state" id="dataEmpty">
+            <div class="empty-icon">◫</div>
+            <div>Extracted data will appear here.</div>
+          </div>
+        </div>
+      </div>
+    </div>
+  </div>
+</div>
+
+<script>
+  // ── State ──────────────────────────────────────────────────────────────────
+  let selectedModel = 'gemini-2.0-flash';
+  let isRunning = false;
+  let logCount = 0, dataCount = 0;
+  let cSteps = 0, cSuccess = 0, cWarn = 0, cErr = 0;
+
+  // ── Socket.IO ──────────────────────────────────────────────────────────────
+  const socket = io();
+
+  socket.on('connect', () => {
+    document.getElementById('connBadge').textContent = '● connected';
+    document.getElementById('connBadge').className = 'conn-badge connected';
+    document.getElementById('runBtn').disabled = false;
+    document.getElementById('statusDot').className = 'status-dot idle';
+  });
+
+  socket.on('disconnect', () => {
+    document.getElementById('connBadge').textContent = '● disconnected';
+    document.getElementById('connBadge').className = 'conn-badge disconnected';
+    document.getElementById('runBtn').disabled = true;
+    document.getElementById('statusDot').className = 'status-dot disconnected';
+    document.getElementById('statusText').textContent = 'Disconnected';
+    setRunning(false);
+  });
+
+  socket.on('log', (entry) => {
+    appendLog(entry.level, entry.time, entry.msg);
+  });
+
+  socket.on('data', (record) => {
+    appendDataCard(record);
+  });
+
+  socket.on('done', (info) => {
+    setRunning(false);
+    appendLog('success', now(), `✓ Agent finished. ${info.records} record(s) saved.`);
+  });
+
+  // ── Controls ───────────────────────────────────────────────────────────────
+  function toggleRun() {
+    if (!isRunning) {
+      const prompt = document.getElementById('promptInput').value.trim();
+      if (!prompt) { appendLog('warn', now(), 'Please enter a task prompt first.'); return; }
+      setRunning(true);
+      socket.emit('run', {
+        prompt,
+        model: selectedModel,
+        settings: {
+          apiKey: document.getElementById('apiKey').value,
+          baseUrl: document.getElementById('baseUrl').value,
+          headless: document.getElementById('headlessToggle').classList.contains('on'),
+          screenshot: document.getElementById('screenshotToggle').classList.contains('on'),
+          maxSteps: parseInt(document.getElementById('maxSteps').value) || 20,
+          timeout: parseInt(document.getElementById('timeout').value) || 30,
+          outputFile: document.getElementById('outputFile').value,
+        }
+      });
+    } else {
+      socket.emit('stop');
+      setRunning(false);
+    }
+  }
+
+  function setRunning(state) {
+    isRunning = state;
+    const btn = document.getElementById('runBtn');
+    const dot = document.getElementById('statusDot');
+    const fill = document.getElementById('progressFill');
+    if (state) {
+      btn.innerHTML = `<svg viewBox="0 0 24 24" fill="currentColor" style="width:12px;height:12px"><rect x="6" y="4" width="4" height="16"/><rect x="14" y="4" width="4" height="16"/></svg> Stop`;
+      btn.classList.add('running');
+      dot.className = 'status-dot running';
+      document.getElementById('statusText').textContent = 'Running';
+      fill.classList.add('active');
+    } else {
+      btn.innerHTML = `<svg viewBox="0 0 24 24" fill="currentColor" style="width:12px;height:12px"><polygon points="5,3 19,12 5,21"/></svg> Run Agent`;
+      btn.classList.remove('running');
+      dot.className = 'status-dot idle';
+      document.getElementById('statusText').textContent = 'Idle';
+      fill.classList.remove('active');
+    }
+  }
+
+  function selectModel(el, model) {
+    document.querySelectorAll('.model-card').forEach(c => c.classList.remove('active'));
+    el.classList.add('active');
+    selectedModel = model;
+    document.getElementById('modelLabel').textContent = model;
+  }
+
+  function useTemplate(text) {
+    document.getElementById('promptInput').value = text;
+    document.getElementById('promptInput').focus();
+  }
+
+  // ── Logs ───────────────────────────────────────────────────────────────────
+  function appendLog(type, time, msg) {
+    const c = document.getElementById('logContainer');
+    const empty = document.getElementById('logEmpty');
+    if (empty) empty.remove();
+
+    const levelMap = { info:'INFO', success:'OK', warn:'WARN', err:'ERR' };
+    const el = document.createElement('div');
+    el.className = `log-entry ${type}`;
+    el.innerHTML = `<span class="log-time">${time}</span><span class="log-level">${levelMap[type]||'LOG'}</span><span class="log-msg">${msg}</span>`;
+    c.appendChild(el);
+    c.scrollTop = c.scrollHeight;
+
+    logCount++;
+    document.getElementById('logBadge').textContent = `${logCount} entries`;
+
+    if (type === 'success') { cSuccess++; document.getElementById('cSuccess').textContent = cSuccess; }
+    if (type === 'warn')    { cWarn++;    document.getElementById('cWarn').textContent = cWarn; }
+    if (type === 'err')     { cErr++;     document.getElementById('cErr').textContent = cErr; }
+    cSteps++; document.getElementById('cSteps').textContent = cSteps;
+  }
+
+  function clearLogs() {
+    logCount = 0; cSteps = 0; cSuccess = 0; cWarn = 0; cErr = 0;
+    ['cSteps','cSuccess','cWarn','cErr'].forEach(id => document.getElementById(id).textContent = 0);
+    document.getElementById('logContainer').innerHTML = `<div class="empty-state" id="logEmpty"><div class="empty-icon">⟳</div><div>Logs cleared.</div></div>`;
+    document.getElementById('logBadge').textContent = '0 entries';
+  }
+
+  // ── Data cards ─────────────────────────────────────────────────────────────
+  function appendDataCard(record) {
+    const c = document.getElementById('dataContainer');
+    const empty = document.getElementById('dataEmpty');
+    if (empty) empty.remove();
+
+    dataCount++;
+    const card = document.createElement('div');
+    card.className = 'data-card';
+
+    // Filter out internal _ keys for display
+    const entries = Object.entries(record).filter(([k]) => !k.startsWith('_'));
+    const fields = entries.map(([k, v]) => {
+      const isUrl = String(v).startsWith('http');
+      return `<div class="data-row"><span class="data-key">${k}</span><span class="data-val ${isUrl?'url':''}">${String(v).substring(0,200)}</span></div>`;
+    }).join('');
+
+    card.innerHTML = `
+      <div class="data-card-header">
+        <span class="data-card-title">Record #${dataCount}</span>
+        <span class="data-card-meta">${now()}</span>
+      </div>
+      <div class="data-fields">${fields}</div>
+    `;
+    c.appendChild(card);
+    c.scrollTop = c.scrollHeight;
+    document.getElementById('dataBadge').textContent = `${dataCount} records`;
+  }
+
+  function clearData() {
+    dataCount = 0;
+    document.getElementById('dataContainer').innerHTML = `<div class="empty-state" id="dataEmpty"><div class="empty-icon">◫</div><div>Extracted data will appear here.</div></div>`;
+    document.getElementById('dataBadge').textContent = '0 records';
+  }
+
+  function now() { return new Date().toTimeString().split(' ')[0]; }
+</script>
+</body>
+</html>

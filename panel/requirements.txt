@@ -1,0 +1,8 @@
+browser-use
+flask
+flask-socketio
+eventlet
+langchain-google-genai
+langchain-openai
+langchain-anthropic
+langchain-ollama
